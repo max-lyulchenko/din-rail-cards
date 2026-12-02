@@ -72,8 +72,9 @@ title_color: red # optional: a theme color (red, primary) or a CSS color (#c6282
 columns: 12 # modules per rail, 1-12
 switch_style: din # the same for all modules
 panel_theme: white # white, or black (light text on black)
+screws: random # cover screws: random (each turned as it was driven in) or perfectionist (all crosses lined up straight)
 show_voltage: false # hide a reading on all modules (show_power, show_current too); the totals have their own switches
-zoom_on_hover: true # magnification: a larger copy of the module (its name over the switch) or the totals under the mouse
+zoom_on_hover: true # magnification: a larger copy of the module (its name over the switch) or the totals under the mouse, or on a long press on a touch screen
 precision: 0 # 0-2 decimals of the modules and the totals (W, A)
 show_totals: true # W (4 digits, kW above 9999 W), A (3 digits), V (3 digits); a sensor shared by modules counts once
 show_total_voltage: true # each total on its own: show_total_power, show_total_current, show_total_voltage
@@ -146,6 +147,25 @@ of the frontend adds in `demo/src/stubs/lovelace.ts`:
    when the cards are loaded.
 3. After a change, reload the demo page.
 
+On Windows, `scripts\start-demo.cmd` does all of this. Double-click it (or run
+it from a terminal) every time you want to work on the demo. It expects the
+frontend checkout next to this project, in `..\hass-frontend`.
+
+1. If Node.js or pnpm is missing, it installs them (Node.js LTS with winget,
+   which asks for admin rights once). Later runs skip this.
+2. If a project's `node_modules` is missing, it installs its dependencies.
+3. It starts `npm run dev` here and the frontend demo, each in its own window.
+   The demo is started from a path with an uppercase drive letter: from
+   `d:\` the build bundles modules twice and fails.
+4. When `http://localhost:8090` answers, it opens the browser.
+
+To stop, close the two server windows. Options, from PowerShell:
+
+```powershell
+scripts\start-demo.cmd -Install                       # reinstall the dependencies of both projects
+scripts\start-demo.cmd -Frontend C:\src\hass-frontend # frontend checkout elsewhere
+```
+
 | Path                       | What it is                                        |
 | -------------------------- | ------------------------------------------------- |
 | `src/index.ts`             | Entry point: registers the cards                  |
@@ -155,7 +175,7 @@ of the frontend adds in `demo/src/stubs/lovelace.ts`:
 | `src/format-lcd-value.ts`  | LCD formatting, voltage and current limits        |
 | `src/ha.ts`                | What the cards use of Home Assistant              |
 | `src/translations/en.json` | Texts                                             |
-| `scripts/`                 | Build and test kit                                |
+| `scripts/`                 | Build, test kit and demo launcher                 |
 
 ### Releases
 

@@ -3,6 +3,7 @@ import type { PropertyValues } from "lit";
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
+import { keyed } from "lit/directives/keyed.js";
 import { styleMap } from "lit/directives/style-map.js";
 import memoizeOne from "memoize-one";
 import { ensureEditorElements } from "../ha";
@@ -94,6 +95,11 @@ const TOTAL_GAP = 8 / 22;
 const ZOOM_SCALE = 2.5;
 const ZOOM_GAP = 12;
 
+// On a touch screen, the zoom shows while a finger holds still on a module or
+// the totals this long, and a move further than this (in pixels) is a scroll
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_SLOP = 10;
+
 interface Zoom {
   /** A module (only its name over its switch), or the totals with the digit
    * height of their copy */
@@ -171,6 +177,31 @@ export class DinRailPanelCard extends LitElement implements LovelaceCard {
   @state() private _config?: DinRailPanelCardConfig;
 
   @state() private _zoom?: Zoom;
+
+  // A touch waiting to become a long press, where it started
+  private _press?: { timer: number; x: number; y: number };
+
+  // A long press showed the zoom: the click of the lifted finger must not
+  // toggle the switch or open the more info dialog
+  private _pressZoomed = false;
+
+  // Swallows that click before it reaches the switch, in the capture phase
+  private _clickAfterPress = {
+    handleEvent: (ev: Event) => {
+      if (this._pressZoomed) {
+        this._pressZoomed = false;
+        ev.stopPropagation();
+        ev.preventDefault();
+      }
+    },
+    capture: true,
+  };
+
+  public disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._cancelPress();
+    this._zoom = undefined;
+  }
 
   private get _columns(): number {
     return Math.min(
@@ -330,11 +361,18 @@ export class DinRailPanelCard extends LitElement implements LovelaceCard {
           class=${classMap({
             enclosure: true,
             black: this._config.panel_theme === "black",
+            perfectionist: this._config.screws === "perfectionist",
           })}
           style=${styleMap({
             "--columns": String(columns),
             "--title-color": titleColor(this._config.title_color),
           })}
+          @pointerdown=${this._pressReset}
+          @pointermove=${this._pressMove}
+          @pointerup=${this._pressEnd}
+          @pointercancel=${this._pressEnd}
+          @contextmenu=${this._pressContextMenu}
+          @click=${this._clickAfterPress}
         >
           ${["top-left", "top-right", "bottom-left", "bottom-right"].map(
             (corner) =>
@@ -389,7 +427,12 @@ export class DinRailPanelCard extends LitElement implements LovelaceCard {
                 ${zoom.name.text}
               </div>`
             : zoom.module
-              ? this._renderModule(zoom.module, readings, true)
+              ? // A new copy for each module: a reused one would slide its
+                // lever over from the previous module's state
+                keyed(
+                  zoom.module,
+                  this._renderModule(zoom.module, readings, true)
+                )
               : nothing
         }
         ${zoom.totals ? this._renderTotalsZoom(zoom.digitHeight!) : nothing}
@@ -418,7 +461,15 @@ export class DinRailPanelCard extends LitElement implements LovelaceCard {
     ) {
       return;
     }
+    this._showTotalsZoom((ev.currentTarget as HTMLElement).closest(".lcds")!);
+  }
+
+  private _pressTotals(ev: PointerEvent) {
     const row = (ev.currentTarget as HTMLElement).closest(".lcds")!;
+    this._pressStart(ev, row, () => this._showTotalsZoom(row));
+  }
+
+  private _showTotalsZoom(row: Element) {
     const bezels = [...row.querySelectorAll(".lcd-bezel")].map((bezel) =>
       bezel.getBoundingClientRect()
     );
@@ -460,12 +511,25 @@ export class DinRailPanelCard extends LitElement implements LovelaceCard {
     if (ev.pointerType !== "mouse" || this._config!.zoom_on_hover === false) {
       return;
     }
+    this._showModuleZoom(ev.currentTarget as HTMLElement, ev.clientY, module);
+  }
+
+  private _pressModule(ev: PointerEvent, module: DinRailPanelModuleConfig) {
     const cell = ev.currentTarget as HTMLElement;
-    // The whole module over its name and displays, only its name over its
-    // switch
+    const y = ev.clientY;
+    this._pressStart(ev, cell, () => this._showModuleZoom(cell, y, module));
+  }
+
+  // The whole module over its name and displays, only its name over its
+  // switch; `y` is where the pointer is
+  private _showModuleZoom(
+    cell: HTMLElement,
+    y: number,
+    module: DinRailPanelModuleConfig
+  ) {
     const label = cell.querySelector<HTMLElement>(".label")!;
     const upper = cell.querySelector(".lcds") ?? label;
-    const overSwitch = ev.clientY > upper.getBoundingClientRect().bottom;
+    const overSwitch = y > upper.getBoundingClientRect().bottom;
     if (this._zoom?.module === module && !!this._zoom.name === overSwitch) {
       return;
     }
@@ -544,6 +608,76 @@ export class DinRailPanelCard extends LitElement implements LovelaceCard {
 
   private _zoomOut() {
     this._zoom = undefined;
+  }
+
+  // A touch (or pen) on a module or the totals: the zoom shows once it has
+  // held still for LONG_PRESS_MS, and goes when the finger lifts
+  private _pressStart(ev: PointerEvent, target: Element, show: () => void) {
+    this._cancelPress();
+    this._pressZoomed = false;
+    if (
+      ev.pointerType === "mouse" ||
+      !ev.isPrimary ||
+      this._config!.zoom_on_hover === false
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      this._press = undefined;
+      if (!target.isConnected) {
+        return;
+      }
+      this._pressZoomed = true;
+      show();
+      forwardHaptic(this, "selection");
+    }, LONG_PRESS_MS);
+    this._press = { timer, x: ev.clientX, y: ev.clientY };
+  }
+
+  // Any new touch: a long press whose finger lifted without a click (some
+  // phones send none) must not swallow the click of this one. A module's
+  // own pointerdown has run first and left the flag false already.
+  private _pressReset() {
+    this._pressZoomed = false;
+  }
+
+  // Moving the finger is a scroll, not a long press
+  private _pressMove(ev: PointerEvent) {
+    if (
+      this._press &&
+      Math.hypot(ev.clientX - this._press.x, ev.clientY - this._press.y) >
+        LONG_PRESS_SLOP
+    ) {
+      this._cancelPress();
+    }
+  }
+
+  private _pressEnd(ev: PointerEvent) {
+    if (ev.pointerType === "mouse") {
+      return;
+    }
+    this._cancelPress();
+    if (this._pressZoomed) {
+      this._zoomOut();
+      // No click follows a cancelled touch
+      if (ev.type === "pointercancel") {
+        this._pressZoomed = false;
+      }
+    }
+  }
+
+  // Phones open a menu or select the text on a long press
+  private _pressContextMenu(ev: Event) {
+    if (this._press || this._pressZoomed) {
+      ev.preventDefault();
+    }
+  }
+
+  private _cancelPress() {
+    if (this._press) {
+      clearTimeout(this._press.timer);
+      this._press = undefined;
+    }
   }
 
   /**
@@ -654,6 +788,7 @@ export class DinRailPanelCard extends LitElement implements LovelaceCard {
     zoomed = false
   ) {
     const zoomIn = zoomed ? undefined : this._zoomTotals;
+    const press = zoomed ? undefined : this._pressTotals;
     const { digits, unit } = formatTotalValue(
       value,
       total.unit,
@@ -700,6 +835,7 @@ export class DinRailPanelCard extends LitElement implements LovelaceCard {
             class="lcd-bezel"
             data-entity-id=${entityId}
             @pointerenter=${zoomIn}
+            @pointerdown=${press}
             @click=${this._showMoreInfo}
             aria-label=${ariaLabel}
             title=${ariaLabel}
@@ -711,6 +847,7 @@ export class DinRailPanelCard extends LitElement implements LovelaceCard {
           <div
             class="lcd-bezel"
             @pointerenter=${zoomIn}
+            @pointerdown=${press}
             role="img"
             aria-label=${ariaLabel}
             title=${ariaLabel}
@@ -751,6 +888,11 @@ export class DinRailPanelCard extends LitElement implements LovelaceCard {
         class="cell"
         @pointermove=${
           zoomed ? undefined : (ev: PointerEvent) => this._zoomIn(ev, module)
+        }
+        @pointerdown=${
+          zoomed
+            ? undefined
+            : (ev: PointerEvent) => this._pressModule(ev, module)
         }
         @pointerleave=${zoomed ? undefined : this._zoomOut}
       >
@@ -1048,6 +1190,10 @@ export class DinRailPanelCard extends LitElement implements LovelaceCard {
       right: var(--corner-offset);
       transform: rotate(10deg);
     }
+    /* Every cross lined up with the edges of the board */
+    .enclosure.perfectionist .corner {
+      transform: none;
+    }
     .screw {
       display: block;
       width: 100%;
@@ -1094,6 +1240,13 @@ export class DinRailPanelCard extends LitElement implements LovelaceCard {
       position: relative;
       container-type: inline-size;
       min-width: 0;
+    }
+    /* A long press zooms: no text selection or callout menu on phones */
+    .cell,
+    .totals .lcds {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
     }
     .zoom {
       position: fixed;
@@ -1406,6 +1559,10 @@ export class DinRailPanelCard extends LitElement implements LovelaceCard {
     .module.on .flag {
       background: var(--active-color);
       box-shadow: 0 0 calc(4 * var(--u)) var(--active-color);
+    }
+    /* The zoom shows the state, it does not animate a change */
+    .zoom .lever {
+      transition: none;
     }
     @media (prefers-reduced-motion: reduce) {
       .lever {

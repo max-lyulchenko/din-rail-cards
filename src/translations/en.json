@@ -35,7 +35,12 @@
                 "white": "White",
                 "black": "Black (light text on black)"
               },
-              "zoom_on_hover": "Magnification (a larger copy of the module, name or totals under the mouse)",
+              "screws": "Cover screws",
+              "screws_options": {
+                "random": "Random (each turned as it was driven in)",
+                "perfectionist": "Perfectionist (all crosses lined up straight)"
+              },
+              "zoom_on_hover": "Magnification (a larger copy of the module, name or totals under the mouse, or on a long press on a touch screen)",
               "show_totals": "Show the totals (power, current, average voltage)",
               "show_total_power": "Total power (W)",
               "show_total_current": "Total current (A)",

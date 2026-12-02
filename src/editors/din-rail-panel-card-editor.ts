@@ -46,6 +46,7 @@ import {
 } from "./din-rail-switch-card-editor";
 
 const PANEL_THEMES = ["white", "black"] as const;
+const SCREWS = ["random", "perfectionist"] as const;
 
 const moduleStruct = object({
   entity: optional(string()),
@@ -66,6 +67,7 @@ const cardConfigStruct = assign(
     columns: optional(number()),
     switch_style: optional(switchStyleStruct),
     panel_theme: optional(enums(PANEL_THEMES)),
+    screws: optional(enums(SCREWS)),
     precision: optional(number()),
     voltage_low: optional(number()),
     voltage_high: optional(number()),
@@ -174,6 +176,20 @@ export class DinRailPanelCardEditor
           },
         },
         {
+          name: "screws",
+          selector: {
+            select: {
+              mode: "dropdown" as const,
+              options: SCREWS.map((screws) => ({
+                value: screws,
+                label: localize(
+                  `ui.panel.lovelace.editor.card.din-rail-panel.screws_options.${screws}`
+                ),
+              })),
+            },
+          },
+        },
+        {
           name: "columns",
           selector: {
             number: {
@@ -208,6 +224,7 @@ export class DinRailPanelCardEditor
       columns: DIN_RAIL_PANEL_MAX_COLUMNS,
       switch_style: "din",
       panel_theme: "white",
+      screws: "random",
       zoom_on_hover: true,
       show_totals: true,
       show_total_power: true,
@@ -440,6 +457,7 @@ export class DinRailPanelCardEditor
       case "columns":
       case "title_color":
       case "panel_theme":
+      case "screws":
       case "zoom_on_hover":
       case "show_totals":
       case "show_total_power":

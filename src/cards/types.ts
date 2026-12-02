@@ -82,6 +82,9 @@ export interface DinRailPanelCardConfig extends LovelaceCardConfig {
   switch_style?: DinRailSwitchStyle;
   /** The colors of the board: "white" (the default) or "black" with light text */
   panel_theme?: "white" | "black";
+  /** The cover screws: "random" (the default), turned as they were driven
+   * in, or "perfectionist", their crosses all lined up straight */
+  screws?: "random" | "perfectionist";
   /** At most 3 rails of `columns` modules. */
   modules: DinRailPanelModuleConfig[];
   theme?: string;
